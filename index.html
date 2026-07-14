@@ -1,0 +1,266 @@
+# Generando el archivo HTML para el punto de venta interactivo con Web Serial API
+html_content = """<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Punto de Venta - La Riviera</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; }
+        body { background-color: #f0f2f5; padding: 20px; display: flex; flex-direction: column; align-items: center; min-height: 100vh; }
+        .container { width: 100%; max-width: 450px; background: white; padding: 25px; border-radius: 16px; box-shadow: 0 8px 24px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #1a1a1a; margin-bottom: 5px; font-size: 24px; }
+        h2 { text-align: center; color: #e91e63; margin-bottom: 20px; font-size: 16px; letter-spacing: 1px; }
+        
+        .status-panel { display: flex; justify-content: space-between; align-items: center; background: #f8f9fa; padding: 10px 15px; border-radius: 8px; margin-bottom: 20px; font-size: 13px; border-left: 4px solid #ccc; }
+        .status-connected { border-left-color: #28a745; }
+        
+        .btn-connect { width: 100%; background-color: #007bff; color: white; border: none; padding: 14px; font-size: 16px; font-weight: bold; border-radius: 8px; cursor: pointer; margin-bottom: 20px; transition: background 0.2s; }
+        .btn-connect:hover { background-color: #0056b3; }
+        .btn-connect.connected { background-color: #28a745; }
+
+        .peso-display { background-color: #1e1e1e; border: 4px solid #333; border-radius: 12px; padding: 20px; text-align: center; margin-bottom: 25px; position: relative; }
+        .peso-numero { color: #00ff66; font-family: monospace; font-size: 54px; font-weight: bold; line-height: 1; text-shadow: 0 0 10px rgba(0,255,102,0.5); }
+        .peso-unidad { color: #888; font-size: 14px; position: absolute; right: 15px; bottom: 10px; font-weight: bold; }
+
+        .section-title { font-size: 14px; color: #666; font-weight: bold; margin-bottom: 10px; text-transform: uppercase; }
+        .grid-productos { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 25px; }
+        .btn-producto { background: #ffffff; border: 2px solid #e0e0e0; padding: 15px 10px; border-radius: 10px; cursor: pointer; text-align: center; transition: all 0.2s; }
+        .btn-producto:hover { border-color: #e91e63; background: #fff5f8; }
+        .btn-producto.selected { border-color: #e91e63; background: #e91e63; color: white; box-shadow: 0 4px 12px rgba(233,30,99,0.3); }
+        .prod-name { font-weight: bold; font-size: 16px; display: block; margin-bottom: 4px; }
+        .prod-price { font-size: 13px; opacity: 0.8; }
+
+        .ticket-panel { background: #fff9e6; border: 1px dashed #ffd54f; border-radius: 8px; padding: 15px; margin-bottom: 25px; }
+        .ticket-row { display: flex; justify-content: space-between; margin-bottom: 8px; font-size: 14px; color: #444; }
+        .ticket-total { display: flex; justify-content: space-between; font-size: 20px; font-weight: bold; color: #000; border-top: 1px dashed #ffd54f; padding-top: 8px; margin-top: 8px; }
+
+        .btn-cobrar { width: 100%; background-color: #28a745; color: white; border: none; padding: 16px; font-size: 18px; font-weight: bold; border-radius: 8px; cursor: pointer; box-shadow: 0 4px 12px rgba(40,167,69,0.2); }
+        .btn-cobrar:hover { background-color: #218838; }
+        
+        .log-panel { background: #f1f1f1; font-family: monospace; font-size: 11px; padding: 10px; border-radius: 6px; max-height: 80px; overflow-y: auto; color: #555; text-align: left; margin-top: 15px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>LA RIVIERA</h1>
+    <h2>Punto de Venta</h2>
+
+    <button id="btnConnect" class="btn-connect">🔌 CONECTAR BÁSCULA RHINO</button>
+
+    <div class="status-panel" id="statusPanel">
+        <span id="statusText">Estado: Desconectado</span>
+        <span id="infoBaudios">9600 bps</span>
+    </div>
+
+    <div class="peso-display">
+        <div class="peso-numero" id="pesoDisplay">0.000</div>
+        <div class="peso-unidad">KG</div>
+    </div>
+
+    <div class="section-title">Productos</div>
+    <div class="grid-productos">
+        <div class="btn-producto" onclick="seleccionarProducto('Pollo Entero', 65, this)">
+            <span class="prod-name">🍗 Pollo</span>
+            <span class="prod-price">$65.00 / kg</span>
+        </div>
+        <div class="btn-producto" onclick="seleccionarProducto('Gallina', 79, this)">
+            <span class="prod-name">🐔 Gallina</span>
+            <span class="prod-price">$79.00 / kg</span>
+        </div>
+    </div>
+
+    <div class="ticket-panel">
+        <div class="ticket-row">
+            <span>Producto:</span>
+            <span id="tickProd">-</span>
+        </div>
+        <div class="ticket-row">
+            <span>Peso:</span>
+            <span id="tickPeso">0.000 kg</span>
+        </div>
+        <div class="ticket-total">
+            <span>Total:</span>
+            <span id="tickTotal">$0.00</span>
+        </div>
+    </div>
+
+    <button class="btn-cobrar" onclick="registrarVenta()">💰 COBRAR Y GUARDAR</button>
+
+    <div class="log-panel" id="logPanel">> Esperando conexión...</div>
+</div>
+
+<script>
+    let port;
+    let reader;
+    let inputDone;
+    let inputStream;
+    
+    let pesoActual = 0.000;
+    let productoSeleccionado = "";
+    let precioSeleccionado = 0;
+
+    const btnConnect = document.getElementById('btnConnect');
+    const statusPanel = document.getElementById('statusPanel');
+    const statusText = document.getElementById('statusText');
+    const pesoDisplay = document.getElementById('pesoDisplay');
+    const logPanel = document.getElementById('logPanel');
+    
+    const tickProd = document.getElementById('tickProd');
+    const tickPeso = document.getElementById('tickPeso');
+    const tickTotal = document.getElementById('tickTotal');
+
+    function log(msg) {
+        logPanel.innerHTML += "<br>> " + msg;
+        logPanel.scrollTop = logPanel.scrollHeight;
+    }
+
+    btnConnect.addEventListener('click', async () => {
+        if (port) {
+            log("Cerrando puerto...");
+            await disconnect();
+            return;
+        }
+
+        if ('serial' in navigator) {
+            try {
+                log("Solicitando acceso al puerto USB...");
+                port = await navigator.serial.requestPort();
+                log("Conectando a 9600 baudios...");
+                await port.open({ baudRate: 9600 });
+                
+                btnConnect.textContent = "🔌 BÁSCULA CONECTADA";
+                btnConnect.classList.add('connected');
+                statusPanel.classList.add('status-connected');
+                statusText.textContent = "Estado: Conectado";
+                log("¡Conexión exitosa!");
+
+                // Empezar a leer datos
+                readLoop();
+
+            } catch (err) {
+                log("Error de conexión: " + err.message);
+                port = null;
+            }
+        } else {
+            log("Error: Tu navegador no soporta Web Serial API. Usa Kiwi o Opera con flags.");
+            alert("Web Serial no soportado en este navegador.");
+        }
+    });
+
+    async function readLoop() {
+        let textoAcumulado = "";
+        while (port && port.readable) {
+            try {
+                const textDecoder = new TextDecoderStream();
+                inputDone = port.readable.pipeTo(textDecoder.writable);
+                inputStream = textDecoder.readable;
+                reader = inputStream.getReader();
+
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) {
+                        break;
+                    }
+                    if (value) {
+                        textoAcumulado += value;
+                        // Si encontramos un salto de línea, procesamos el peso
+                        if (textoAcumulado.includes('\\n') || textoAcumulado.includes('\\r')) {
+                            procesarDatosBascula(textoAcumulado);
+                            textoAcumulado = "";
+                        }
+                    }
+                }
+            } catch (err) {
+                log("Error leyendo datos: " + err.message);
+                break;
+            }
+        }
+    }
+
+    function procesarDatosBascula(datos) {
+        // Limpiamos el texto dejando números, puntos y signos
+        let pesoLimpio = datos.replace(/[^0-9.-]/g, "");
+        if (pesoLimpio && !isNaN(pesoLimpio)) {
+            let valor = parseFloat(pesoLimpio);
+            // Si la báscula manda los datos en gramos o formato entero, ajustar decimales
+            if (valor > 100) valor = valor / 1000; 
+            
+            pesoActual = valor;
+            pesoDisplay.textContent = pesoActual.toFixed(3);
+            actualizarTicket();
+        }
+    }
+
+    function seleccionarProducto(nombre, precio, elemento) {
+        // Quitar selección previa
+        document.querySelectorAll('.btn-producto').forEach(btn => btn.classList.remove('selected'));
+        
+        productoSeleccionado = nombre;
+        precioSeleccionado = precio;
+        elemento.classList.add('selected');
+        
+        actualizarTicket();
+    }
+
+    function actualizarTicket() {
+        tickProd.textContent = productoSeleccionado ? productoSeleccionado : "-";
+        tickPeso.textContent = pesoActual.toFixed(3) + " kg";
+        
+        if (productoSeleccionado && pesoActual > 0) {
+            let total = pesoActual * precioSeleccionado;
+            tickTotal.textContent = "$" + total.toFixed(2);
+        } else {
+            tickTotal.textContent = "$0.00";
+        }
+    }
+
+    async function disconnect() {
+        if (reader) {
+            await reader.cancel();
+            await inputDone.catch(() => {});
+            reader = null;
+            inputDone = null;
+        }
+        if (port) {
+            await port.close();
+            port = null;
+        }
+        btnConnect.textContent = "🔌 CONECTAR BÁSCULA RHINO";
+        btnConnect.classList.remove('connected');
+        statusPanel.classList.remove('status-connected');
+        statusText.textContent = "Estado: Desconectado";
+        log("Báscula desconectada.");
+    }
+
+    function registrarVenta() {
+        if (!productoSeleccionado) {
+            alert("Por favor, selecciona un producto antes de cobrar.");
+            return;
+        }
+        if (pesoActual <= 0) {
+            alert("La báscula debe marcar un peso mayor a 0.");
+            return;
+        }
+
+        let totalVenta = pesoActual * precioSeleccionado;
+        
+        log(`Guardando: ${productoSeleccionado} | ${pesoActual.toFixed(3)}kg | Total: $${totalVenta.toFixed(2)}`);
+        
+        // AQUÍ AGREGAREMOS EL WEBHOOK HACIA TU GOOGLE SHEETS
+        alert(`¡Venta Registrada!\\n${productoSeleccionado}\\nPeso: ${pesoActual.toFixed(3)} kg\\nTotal: $${totalVenta.toFixed(2)}`);
+        
+        // Opcional: reiniciar interfaz
+        // pesoActual = 0;
+        // actualizarTicket();
+    }
+</script>
+
+</body>
+</html>
+"""
+
+with open("index.html", "w", encoding="utf-8") as f:
+    f.write(html_content)
+print("Archivo index.html creado exitosamente.")
